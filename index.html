@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Medicine and sugar log</title>
+<meta name="claude:search" content="A phone-friendly daily tracker for prescribed medicines and finger-prick blood sugar readings. Tick off each dose by mealtime, log before-meal and after-meal sugar, extend or add prescriptions, see a 14-day trend chart, download a PDF report for a doctor, and send the schedule to Google Calendar. Similar to a medication reminder or diabetes log book app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout: one narrow column, sticky top bar, timeline of mealtime cards, bottom tab bar. */
+:root{--bg:#f3f7f7;--surface:#fff;--ink:#12302f;--muted:#5a7371;--accent:#0b6e6a;--line:#d8e4e3;--good:#1b7f4b;--warn:#a85f00;--bad:#c2352b;--s1:#0b6e6a;--s2:#7a4fd1;--s3:#d9822b;--wash:#e6f1f0;--disp:'Bricolage Grotesque','Segoe UI',system-ui,sans-serif;--body:'Figtree','Segoe UI',system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1b1b;--surface:#142625;--ink:#e6f1f0;--muted:#93aeab;--accent:#4fc9c0;--line:#264240;--good:#5ccf8e;--warn:#f0a53a;--bad:#ff7b6e;--s1:#4fc9c0;--s2:#b497ff;--s3:#f0a53a;--wash:#1a3130;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0d1b1b;--surface:#142625;--ink:#e6f1f0;--muted:#93aeab;--accent:#4fc9c0;--line:#264240;--good:#5ccf8e;--warn:#f0a53a;--bad:#ff7b6e;--s1:#4fc9c0;--s2:#b497ff;--s3:#f0a53a;--wash:#1a3130;color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--ink);font:16px/1.4 var(--body);padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+button,input,select,textarea{font:inherit;color:inherit}h1,h2,h3{font-family:var(--disp);margin:0;text-wrap:balance}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(10px + env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line)}
+.wrap{max-width:560px;margin:0 auto}
+.nav{display:flex;align-items:center;gap:8px}
+.nav h1{flex:1;text-align:center;font-size:20px}
+.nav h1 small{display:block;font:600 12px var(--body);color:var(--muted);letter-spacing:.02em}
+.ib{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font-size:20px;cursor:pointer}
+.ib[hidden]{display:none}
+.meters{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.meters[hidden]{display:none}
+.meter{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+.meter b{font:700 18px var(--disp)}.meter span{font-size:13px;color:var(--muted)}
+.bar{height:6px;border-radius:4px;background:var(--wash);margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);border-radius:4px}
+</style>
+<header class="top"><div class="wrap">
+  <div class="nav">
+    <button class="ib" id="prev" aria-label="Previous day">&#8249;</button>
+    <h1 id="dateTitle">Today<small id="dateSub"></small></h1>
+    <button class="ib" id="next" aria-label="Next day">&#8250;</button>
+  </div>
+  <div class="meters" id="meters"></div>
+</div></header>
+
+<style>
+main{padding:14px 16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;margin:0 0 12px;overflow:hidden}
+.ch{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.ch h3{font-size:17px}.ch .t{font-size:13px;color:var(--muted)}
+.ch small{display:block;font:500 13px var(--body);color:var(--muted)}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font:600 12px var(--body);border:1px solid currentColor}
+.pill.good{color:var(--good)}.pill.warn{color:var(--warn)}.pill.bad{color:var(--bad)}.pill.mute{color:var(--muted)}
+.item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:12px 14px;min-height:56px;cursor:pointer}
+.item:last-of-type{border-bottom:0}
+.box{flex:none;width:26px;height:26px;border-radius:8px;border:2px solid var(--muted);display:grid;place-items:center}
+.item[aria-pressed="true"] .box{background:var(--accent);border-color:var(--accent)}
+.item[aria-pressed="true"] .box::after{content:"";width:6px;height:12px;border:solid var(--surface);border-width:0 3px 3px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.txt{flex:1;min-width:0}.txt b{display:block;font-weight:600}.txt small{color:var(--muted);font-size:13px}
+.item[aria-pressed="true"] .txt b{text-decoration:line-through;text-decoration-color:var(--muted);color:var(--muted)}
+.when{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+</style>
+<main><div class="wrap" id="app"></div></main>
+
+<style>
+.sugar{padding:12px 14px;background:var(--wash);border-bottom:1px solid var(--line)}
+.sugar:last-child{border-bottom:0}
+.sl{font:600 13px var(--body);color:var(--muted);margin-bottom:6px}
+.sin{display:flex;align-items:center;gap:8px}
+.sin input{width:110px;height:46px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:0 12px;font:600 20px var(--body);font-variant-numeric:tabular-nums}
+.sin span{color:var(--muted);font-size:14px}
+.btn{height:46px;padding:0 18px;border-radius:10px;border:0;background:var(--accent);color:var(--surface);font-weight:700;cursor:pointer}
+.btn.ghost{background:none;border:1px solid var(--line);color:var(--ink);font-weight:600}
+.btn.danger{background:none;border:1px solid var(--bad);color:var(--bad);font-weight:600}
+.btn.sm{height:36px;padding:0 12px;font-size:14px}
+.btn.full{width:100%}
+.btn:disabled{opacity:.55;cursor:default}
+.sval{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.sval b{font:700 26px var(--disp);font-variant-numeric:tabular-nums}.sval small{color:var(--muted)}
+.alert{margin-top:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--bad);color:var(--bad);font-size:14px;font-weight:600}
+.hint{margin-top:8px;font-size:13px;color:var(--muted)}
+</style>
+
+<style>
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs .wrap{display:grid;grid-template-columns:repeat(3,1fr)}
+.tabs button{height:60px;border:0;background:none;font:600 14px var(--body);color:var(--muted);cursor:pointer;border-top:3px solid transparent}
+.tabs button[aria-current="page"]{color:var(--accent);border-top-color:var(--accent)}
+h2.sec{font-size:18px;margin:6px 0 10px}
+.pad{padding:12px 14px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:50%}
+svg text{fill:var(--muted);font:11px var(--body)}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:600;color:var(--muted);font-size:12px}
+td.g{color:var(--good);font-weight:600}td.w{color:var(--warn);font-weight:600}td.b{color:var(--bad);font-weight:600}
+.note{font-size:13px;color:var(--muted);margin:8px 2px}
+.stack{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+.rowx{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rowx select{height:46px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:0 10px;flex:1;min-width:130px}
+textarea{width:100%;height:150px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:10px;font:13px/1.4 ui-monospace,Menlo,monospace}
+</style>
+
+<style>
+.med{padding:12px 14px;border-bottom:1px solid var(--line)}.med:last-child{border-bottom:0}
+.med.ended{opacity:.7}
+.med b{display:block}.med .d{display:block;font-size:14px;color:var(--muted)}
+.row2{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.set{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:8px 14px}
+.set input,.set select,.fld input,.fld select{height:42px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:0 10px;min-width:0}
+.fld{display:flex;flex-direction:column;gap:4px;padding:6px 14px}
+.fld span{font:600 13px var(--body);color:var(--muted)}
+.fld input,.fld select{width:100%}
+.slotrow{display:grid;grid-template-columns:auto 1fr 110px;gap:10px;align-items:center;padding:6px 14px}
+.slotrow input[type=checkbox]{width:22px;height:22px}
+.slotrow input[type=text]{height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:0 10px;min-width:0;width:100%}
+.formbar{display:flex;gap:8px;padding:12px 14px;flex-wrap:wrap}
+.formbar .btn{flex:1}
+.msg{margin:8px 14px 12px;font-size:14px}
+.msg.err{color:var(--bad)}.msg.ok{color:var(--good)}
+.aiout{white-space:pre-wrap;font-size:15px;line-height:1.5;overflow-wrap:anywhere}.aiout:empty{display:none}
+</style>
+<nav class="tabs" aria-label="Sections"><div class="wrap">
+  <button data-tab="today" aria-current="page">Today</button>
+  <button data-tab="trends">Sugar trends</button>
+  <button data-tab="rx">Prescription</button>
+</div></nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script>
+(function(){
+var pad=function(n){return String(n).padStart(2,'0')};
+var dk=function(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+var parse=function(k){var p=k.split('-').map(Number);return new Date(p[0],p[1]-1,p[2])};
+var hm=function(d){return pad(d.getHours())+':'+pad(d.getMinutes())};
+var mins=function(t){var p=t.split(':').map(Number);return p[0]*60+p[1]};
+var shift=function(t,m){var x=((mins(t)+m)%1440+1440)%1440;return pad(Math.floor(x/60))+':'+pad(x%60)};
+var f12=function(t){var p=t.split(':').map(Number);var h=p[0]%12||12;return h+':'+pad(p[1])+(p[0]<12?' AM':' PM')};
+var DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+var fd=function(k){var d=parse(k);return DAYS[d.getDay()]+', '+d.getDate()+' '+MON[d.getMonth()]};
+var fdy=function(k){var d=parse(k);return d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear()};
+var addDays=function(k,n){var d=parse(k);d.setDate(d.getDate()+n);return dk(d)};
+var diffDays=function(a,b){return Math.round((parse(a)-parse(b))/864e5)};
+var addMonths=function(k,n){var d=parse(k),day=d.getDate();d.setMonth(d.getMonth()+n);if(d.getDate()!==day)d.setDate(0);return dk(d)};
+var $=function(s){return document.querySelector(s)};
+
+var SLOTS=[
+ {id:'pb',title:'Before breakfast',meal:'b',off:-15,pre:'bb'},
+ {id:'b',title:'Breakfast',sub:'With and just after the meal',meal:'b',off:0,post:'ab'},
+ {id:'pl',title:'Before lunch',meal:'l',off:-15,pre:'bl'},
+ {id:'l',title:'Lunch',sub:'With and just after the meal',meal:'l',off:0,post:'al'},
+ {id:'pd',title:'Before dinner',meal:'d',off:-15,pre:'bd'},
+ {id:'d',title:'Dinner',sub:'With and just after the meal',meal:'d',off:0,post:'ad'},
+ {id:'bed',title:'Bedtime',sub:'Before sleeping',meal:'bed',off:0}
+];
+var SLNAME={bb:'before breakfast',ab:'2 hours after breakfast',bl:'before lunch',al:'2 hours after lunch',bd:'before dinner',ad:'2 hours after dinner'};
+var MEALS=[['bb','Breakfast','s1'],['bl','Lunch','s2'],['bd','Dinner','s3']];
+
+var LSK='medlog-v1';
+var START='2026-12-11';
+function mk(id,n,s,f,slots,q,ins,note){
+  var per=Object.keys(slots).length;
+  return {id:id,n:n,s:s,f:f,slots:slots,q:q,ins:!!ins,note:note||'',from:START,end:ins?null:addDays(START,Math.floor(q/per)-1)};
+}
+function seed(){return [
+ mk('ryz','Ryzodeg 70/30 (degludec/aspart)','100 units/ml','16 units 15 min before breakfast and 8 units 15 min before dinner, at the abdomen. Hold if CBG is below 80 mg/dL.',{pb:'16 units',pd:'8 units'},20,true,'Inject at abdomen'),
+ mk('glic','Gliclazide (Diamicron)','80 mg','1 tablet before lunch',{pl:'1 tablet'},100,false,'Before lunch'),
+ mk('dapa','Dapagliflozin + Metformin','10 mg / 1000 mg','1 tablet once daily with meals, for 90 days',{b:'1 tablet'},90,false,'With the meal'),
+ mk('febu','Febuxostat','40 mg','1 tablet once daily, for 90 days',{b:'1 tablet'},90,false,'Time not stated, set to breakfast'),
+ mk('peri','Perindopril','5 mg','1 tablet once daily',{b:'1 tablet'},300,false,'Time not stated, set to breakfast'),
+ mk('potk','Potassium citrate','1,620 mg (15 mEq)','1 tablet 2 times daily with meals or within 30 min after, for 3 months',{b:'1 tablet',d:'1 tablet'},180,false,'With meal or within 30 min after'),
+ mk('samb','Sambong forte','500 mg','1 tablet 3 times daily after meals, for 3 months',{b:'1 tablet',l:'1 tablet',d:'1 tablet'},270,false,'After the meal'),
+ mk('met','Metformin','1000 mg','1 tablet once at bedtime, for 90 days',{bed:'1 tablet'},90,false,''),
+ mk('atorv','Atorvastatin','40 mg','1 tablet once at bedtime, for 90 days',{bed:'1 tablet'},90,false,'')
+]}
+
+var S={days:{},meds:null,set:{b:'07:00',l:'12:00',d:'18:30',bed:'22:00',name:''}};
+var cur=dk(new Date()),tab='today',editing={},sync='device',col=null,pending={},timers={},form=null,msgs={};
+try{var raw=localStorage.getItem(LSK);if(raw){var o=JSON.parse(raw);if(o.days)S.days=o.days;if(o.set)Object.assign(S.set,o.set);if(o.meds)S.meds=o.meds}}catch(e){}
+if(!S.meds)S.meds=seed();
+function saveLocal(){try{localStorage.setItem(LSK,JSON.stringify(S))}catch(e){}}
+
+function medById(id){for(var i=0;i<S.meds.length;i++)if(S.meds[i].id===id)return S.meds[i];return null}
+function active(m,k){return m.from<=k&&(!m.end||k<=m.end)}
+function perDay(m){return Object.keys(m.slots).length}
+function takenOf(m){var n=0;Object.keys(S.days).forEach(function(k){Object.keys(S.days[k].taken||{}).forEach(function(x){if(x.indexOf(m.id+'@')===0)n++})});return n}
+
+function groups(k){
+  var g=[];
+  SLOTS.forEach(function(sl){
+    var items=[];
+    S.meds.forEach(function(m){if(m.slots[sl.id]&&active(m,k))items.push([m.id,m.slots[sl.id],m.note||''])});
+    if(!items.length&&!sl.pre)return;
+    var ins=!!sl.pre&&items.some(function(it){return medById(it[0]).ins});
+    var sub=sl.sub||(ins?'Check sugar, then inject 15 min before eating':items.length?'Check sugar, then take before eating':'Check sugar before eating');
+    g.push({id:sl.id,title:sl.title,sub:sub,time:shift(S.set[sl.meal],sl.off),pre:sl.pre,post:sl.post,ins:ins,items:items});
+  });
+  return g;
+}
+function day(k){if(!S.days[k])S.days[k]={taken:{},sugar:{}};var d=S.days[k];if(!d.taken)d.taken={};if(!d.sugar)d.sugar={};return d}
+function peek(k){return S.days[k]||{taken:{},sugar:{}}}
+function ikey(g,it){return it[0]+'@'+g.id}
+function totalItems(k){return groups(k).reduce(function(a,g){return a+g.items.length},0)}
+function takenCount(k){var d=peek(k),n=0;groups(k).forEach(function(g){g.items.forEach(function(it){if(d.taken&&d.taken[ikey(g,it)])n++})});return n}
+function readings(k){var d=peek(k).sugar||{};return ['bb','bl','bd'].filter(function(x){return d[x]}).length}
+function status(v,ins){
+  if(v<70)return ['bad',ins?'Low, hold injection':'Low'];
+  if(v<80)return ins?['warn','Hold injection']:['warn','Below target'];
+  if(v<=130)return ['good','In range'];
+  if(v<=180)return ['warn','Above target'];
+  return ['bad','High'];
+}
+
+function persist(k){
+  saveLocal();
+  if(!col)return;
+  clearTimeout(timers[k]);pending[k]=1;
+  timers[k]=setTimeout(function(){
+    var payload=k==='_settings'?S.set:k==='_meds'?{list:S.meds}:(S.days[k]||{taken:{},sugar:{}});
+    var p=col.doc(k).set(JSON.parse(JSON.stringify(payload)));
+    Promise.resolve(p).then(function(){delete pending[k];sync='cloud';syncNote()},function(){delete pending[k];sync='device';syncNote()});
+  },300);
+}
+function syncNote(){var e=$('#syncnote');if(e)e.textContent=sync==='cloud'?'Saved to your account and this device.':'Saved on this device. Account sync is not available here.'}
+
+function render(){
+  document.querySelectorAll('.tabs button').forEach(function(b){if(b.dataset.tab===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+  var today=dk(new Date()),ttl=$('#dateTitle');
+  if(tab==='today'){
+    ttl.firstChild.nodeValue=cur===today?'Today':fd(cur).split(',')[0];
+    $('#dateSub').textContent=fd(cur)+' '+parse(cur).getFullYear();
+    $('#prev').hidden=false;$('#next').hidden=false;$('#meters').hidden=false;
+    renderMeters();$('#app').innerHTML=renderToday(today);
+  }else{
+    ttl.firstChild.nodeValue=tab==='trends'?'Sugar trends':'Prescription';
+    $('#dateSub').textContent=tab==='trends'?'Last 14 days, mg/dL':'Medicines, calendar and settings';
+    $('#prev').hidden=true;$('#next').hidden=true;$('#meters').hidden=true;
+    $('#app').innerHTML=tab==='trends'?renderTrends(today):renderRx();
+  }
+  syncNote();
+}
+function renderMeters(){
+  var tot=totalItems(cur),t=takenCount(cur),r=readings(cur);
+  $('#meters').innerHTML='<div class="meter"><b>'+t+' of '+tot+'</b> <span>doses taken</span><div class="bar"><i style="width:'+(tot?Math.round(t/tot*100):0)+'%"></i></div></div>'+
+   '<div class="meter"><b>'+r+' of 3</b> <span>sugar checks</span><div class="bar"><i style="width:'+Math.round(r/3*100)+'%"></i></div></div>';
+}
+function sugarBlock(key,g,opt){
+  var d=peek(cur).sugar[key],lab='Blood sugar '+SLNAME[key]+(opt?' (optional)':'');
+  var h='<div class="sugar"><div class="sl">'+lab+'</div>';
+  if(d&&!editing[key]){
+    var s=status(d.v,g.ins&&!opt);
+    h+='<div class="sval"><b>'+d.v+'</b><small>mg/dL</small><span class="pill '+s[0]+'">'+s[1]+'</span><small>'+f12(d.t)+'</small><button class="btn ghost sm" data-act="sedit" data-k="'+key+'">Edit</button></div>';
+    if(g.ins&&d.v<80)h+='<div class="alert">Below 80 mg/dL. Your prescription says to hold this injection. Treat the low sugar as your doctor advised.</div>';
+  }else{
+    h+='<div class="sin"><input id="in-'+key+'" type="number" inputmode="decimal" min="20" max="600" step="1" placeholder="0" value="'+(d?d.v:'')+'" aria-label="'+lab+'"><span>mg/dL</span><button class="btn" data-act="ssave" data-k="'+key+'">Save</button></div>';
+    if(g.ins)h+='<div class="hint">Hold the injection if the reading is below 80 mg/dL.</div>';
+  }
+  return h+'</div>';
+}
+function renderToday(today){
+  var d=peek(cur),nowM=mins(hm(new Date())),h='';
+  groups(cur).forEach(function(g){
+    var all=g.items.every(function(it){return d.taken&&d.taken[ikey(g,it)]})&&(!g.pre||d.sugar[g.pre]);
+    var pill;
+    if(all)pill='<span class="pill good">Done</span>';
+    else if(cur<today)pill='<span class="pill bad">Missed</span>';
+    else if(cur===today&&nowM>=mins(g.time))pill='<span class="pill warn">Due</span>';
+    else pill='<span class="pill mute">Later</span>';
+    h+='<section class="card" aria-label="'+g.title+'"><div class="ch"><div style="flex:1"><h3>'+g.title+'</h3><small>'+g.sub+'</small></div><div style="text-align:right"><div class="t">'+f12(g.time)+'</div>'+pill+'</div></div>';
+    if(g.pre)h+=sugarBlock(g.pre,g,false);
+    g.items.forEach(function(it){
+      var k=ikey(g,it),m=medById(it[0]),tk=d.taken&&d.taken[k];
+      h+='<button class="item" data-act="take" data-k="'+k+'" aria-pressed="'+(tk?'true':'false')+'"><span class="box"></span><span class="txt"><b>'+esc(m.n)+'</b><small>'+esc(m.s)+' &middot; '+esc(it[1])+(it[2]?' &middot; '+esc(it[2]):'')+'</small></span><span class="when">'+(tk?f12(tk):'')+'</span></button>';
+    });
+    if(g.post)h+=sugarBlock(g.post,g,true);
+    h+='</section>';
+  });
+  return h+'<p class="note" id="syncnote"></p><p class="note">This log follows your doctor\u2019s prescription. It does not replace medical advice.</p>';
+}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+
+/* ---------- trends ---------- */
+function chart(today){
+  var days=[];for(var i=13;i>=0;i--)days.push(addDays(today,-i));
+  var W=340,H=200,L=34,R=8,T=10,B=24,ymin=40,ymax=260;
+  days.forEach(function(k){MEALS.forEach(function(m){var s=peek(k).sugar[m[0]];if(s&&s.v+10>ymax)ymax=Math.ceil((s.v+10)/20)*20})});
+  var X=function(i){return L+(W-L-R)*i/13},Y=function(v){return T+(H-T-B)*(1-(Math.min(Math.max(v,ymin),ymax)-ymin)/(ymax-ymin))};
+  var o='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Before-meal blood sugar for the last 14 days">';
+  o+='<rect x="'+L+'" y="'+Y(130)+'" width="'+(W-L-R)+'" height="'+(Y(80)-Y(130))+'" fill="var(--good)" opacity=".14"/>';
+  [80,130,180,240].forEach(function(v){if(v<=ymax)o+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)" stroke-width="1"/><text x="'+(L-5)+'" y="'+(Y(v)+4)+'" text-anchor="end">'+v+'</text>'});
+  [0,4,8,13].forEach(function(i){var d=parse(days[i]);o+='<text x="'+X(i)+'" y="'+(H-6)+'" text-anchor="middle">'+d.getDate()+' '+MON[d.getMonth()]+'</text>'});
+  MEALS.forEach(function(m,mi){
+    var pts=[],path='',pen=false;
+    days.forEach(function(k,i){var s=peek(k).sugar[m[0]];if(s){pts.push([X(i),Y(s.v),!days.slice(i+1).some(function(kk){return peek(kk).sugar[m[0]]})]);path+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(s.v).toFixed(1)+' ';pen=true}else pen=false});
+    o+='<path d="'+path+'" fill="none" stroke="var(--'+m[2]+')" stroke-width="2" stroke-linejoin="round"/>';
+    pts.forEach(function(p){
+      var r=p[2]?5.5:3.5,c='var(--'+m[2]+')';
+      if(mi===0)o+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+r+'" fill="'+c+'"/>';
+      else if(mi===1)o+='<rect x="'+(p[0]-r)+'" y="'+(p[1]-r)+'" width="'+2*r+'" height="'+2*r+'" fill="'+c+'"/>';
+      else o+='<path d="M'+p[0]+' '+(p[1]-r-1)+' L'+(p[0]+r+1)+' '+(p[1]+r)+' L'+(p[0]-r-1)+' '+(p[1]+r)+' Z" fill="'+c+'"/>';
+    });
+  });
+  return o+'</svg>';
+}
+function renderTrends(today){
+  var days=[];for(var i=13;i>=0;i--)days.push(addDays(today,-i));
+  var any=days.some(function(k){return Object.keys(peek(k).sugar).length>0});
+  var h=aiCard()+'<div class="card pad">'+chart(today)+'<div class="legend"><span><i style="background:var(--s1)"></i>Before breakfast</span><span><i style="background:var(--s2);border-radius:2px"></i>Before lunch</span><span><i style="background:var(--s3);border-radius:0"></i>Before dinner</span><span>Shaded band: 80 to 130</span></div>'+(any?'':'<p class="hint">No readings yet. Log your first before-meal check on the Today tab.</p>')+'</div>';
+  h+='<h2 class="sec">14-day summary</h2><div class="card tw"><table><thead><tr><th>Before</th><th>Readings</th><th>Average</th><th>In 80 to 130</th></tr></thead><tbody>';
+  MEALS.forEach(function(m){
+    var v=days.map(function(k){var s=peek(k).sugar[m[0]];return s?s.v:null}).filter(function(x){return x!==null});
+    var avg=v.length?Math.round(v.reduce(function(a,b){return a+b},0)/v.length):'-';
+    var inr=v.length?Math.round(v.filter(function(x){return x>=80&&x<=130}).length/v.length*100)+'%':'-';
+    h+='<tr><td>'+m[1]+'</td><td>'+v.length+'</td><td>'+avg+'</td><td>'+inr+'</td></tr>';
+  });
+  h+='</tbody></table></div><h2 class="sec">Last 7 days</h2><div class="card tw"><table><thead><tr><th>Day</th><th>Bkfst</th><th>Lunch</th><th>Dinner</th><th>Doses</th></tr></thead><tbody>';
+  days.slice(7).reverse().forEach(function(k){
+    var s=peek(k).sugar;
+    h+='<tr><td>'+fd(k)+'</td>'+['bb','bl','bd'].map(function(x){if(!s[x])return '<td>-</td>';var st=status(s[x].v,x!=='bl');return '<td class="'+(st[0]==='good'?'g':st[0]==='warn'?'w':'b')+'">'+s[x].v+'</td>'}).join('')+'<td>'+takenCount(k)+'/'+totalItems(k)+'</td></tr>';
+  });
+  h+='</tbody></table></div><p class="note">Ranges are the general before-meal range of 80 to 130 mg/dL. Your doctor sets your own targets.</p>';
+  h+='<h2 class="sec">Share with your doctor</h2><div class="card pad stack"><div class="rowx"><select id="pdfdays" aria-label="Report period"><option value="14">Last 14 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select><button class="btn" data-act="pdf" id="pdfbtn">Download PDF</button></div><button class="btn ghost full" data-act="copy">Copy 14-day summary as text</button><div id="sumbox"></div><div class="msg'+(msgs.pdfErr?' err':'')+'" id="pdfmsg" style="margin:0">'+esc(msgs.pdf||'')+'</div></div>';
+  return h;
+}
+function summaryText(){
+  var today=dk(new Date()),t='Blood sugar and medicine log, 14 days to '+fdy(today)+'\nUnits: mg/dL. B = before meal, A = 2 h after meal.\n\nDate       | B-bkfst | A-bkfst | B-lunch | A-lunch | B-dinner | A-dinner | Doses\n';
+  for(var i=13;i>=0;i--){var k=addDays(today,-i),s=peek(k).sugar;
+    t+=k+' | '+['bb','ab','bl','al','bd','ad'].map(function(x){var v=s[x]?String(s[x].v):'-';return (v+'       ').slice(0,7)}).join(' | ')+' | '+takenCount(k)+'/'+totalItems(k)+'\n'}
+  return t;
+}
+
+/* ---------- prescription tab ---------- */
+function slotText(m){return SLOTS.filter(function(s){return m.slots[s.id]}).map(function(s){return s.title.toLowerCase()+' ('+m.slots[s.id]+')'}).join(', ')}
+function renderRx(){
+  if(form)return renderForm();
+  var today=dk(new Date()),h='<button class="btn full" data-act="newmed" style="margin-bottom:12px">Add new medicine or prescription</button><div class="card">';
+  S.meds.forEach(function(m){
+    var ended=m.end&&m.end<today,taken=takenOf(m),left=m.q-taken;
+    h+='<div class="med'+(ended?' ended':'')+'"><b>'+esc(m.n)+' <span style="font-weight:400;color:var(--muted)">'+esc(m.s)+'</span></b><span class="d">'+esc(m.f||slotText(m))+'</span><div class="row2">'+
+      '<span class="pill mute">'+(m.ins?'Qty '+m.q:'Supply '+m.q)+'</span>'+
+      (m.end?'<span class="pill '+(ended?'bad':'mute')+'">'+(ended?'Ended ':'Runs to ')+fdy(m.end)+'</span>':'<span class="pill mute">No end date</span>')+
+      (!m.ins&&!ended?'<span class="pill '+(left<=14?'warn':'good')+'">About '+Math.max(0,left)+' left</span>':'')+'</div>'+
+      '<div class="row2"><button class="btn ghost sm" data-act="ext" data-k="'+m.id+'" data-n="1">+1 month</button><button class="btn ghost sm" data-act="ext" data-k="'+m.id+'" data-n="3">+3 months</button><button class="btn ghost sm" data-act="ext" data-k="'+m.id+'" data-n="6">+6 months</button><button class="btn ghost sm" data-act="edit" data-k="'+m.id+'">Edit</button></div>'+
+      (msgs['m'+m.id]?'<div class="hint">'+esc(msgs['m'+m.id])+'</div>':'')+'</div>';
+  });
+  h+='<div class="med"><b>Supplies</b><span class="d">Ultrafine BD 4 mm needles, 300, for insulin injection. CBG lancets and strips, 100, for checks before breakfast, lunch and dinner.</span></div></div>';
+  h+='<p class="note">Extending a medicine adds the tablets for the extra time, so the supply count stays in step. Tablets left counts doses you ticked off, so it is an estimate.</p>';
+  h+='<h2 class="sec">Google Calendar</h2><div class="card pad stack"><button class="btn full" data-act="cal" id="calbtn">'+(S.set.calIds&&S.set.calIds.length?'Update my Google Calendar':'Add schedule to Google Calendar')+'</button><button class="btn ghost full" data-act="ics">Download .ics file</button><div class="msg'+(msgs.calErr?' err':'')+'" id="calmsg" style="margin:0">'+esc(msgs.cal||(S.set.calAt?'Last sent '+S.set.calAt+'.':''))+'</div><p class="note" style="margin:0">Creates one repeating daily event per mealtime with the medicines and doses in it, running until the last medicine in that slot ends. Press the button again after extending or adding a medicine and the old events are replaced.</p></div>';
+  h+='<h2 class="sec">Schedule settings</h2><div class="card">'+
+   [['b','Breakfast time'],['l','Lunch time'],['d','Dinner time'],['bed','Bedtime']].map(function(r){return '<label class="set"><span>'+r[1]+'</span><input type="time" id="set-'+r[0]+'" value="'+S.set[r[0]]+'" data-set="'+r[0]+'"></label>'}).join('')+
+   '<label class="set"><span>Report name</span><input type="text" id="set-name" value="'+esc(S.set.name||'')+'" data-set="name" placeholder="Optional" maxlength="60"></label></div>'+
+   '<p class="note">Febuxostat and Perindopril have no time of day on the prescription, so they sit with breakfast. Dapagliflozin + Metformin is set to breakfast. Use Edit on a medicine to move it. Confirm timing with your doctor or pharmacist.</p><p class="note" id="syncnote"></p>';
+  return h;
+}
+function renderForm(){
+  var f=form,h='<h2 class="sec">'+(f.isNew?'New medicine':'Edit medicine')+'</h2><div class="card" style="padding:6px 0">'+
+   fld('f-n','Medicine name','<input id="f-n" type="text" maxlength="80" value="'+esc(f.n)+'" placeholder="e.g. Metformin">')+
+   fld('f-s','Strength','<input id="f-s" type="text" maxlength="40" value="'+esc(f.s)+'" placeholder="e.g. 500 mg">')+
+   fld('f-f','Doctor\u2019s instructions','<input id="f-f" type="text" maxlength="200" value="'+esc(f.f)+'" placeholder="e.g. 1 tablet twice daily with meals for 3 months">')+
+   fld('f-note','Short note shown on the dose (optional)','<input id="f-note" type="text" maxlength="60" value="'+esc(f.note)+'" placeholder="e.g. After the meal">')+
+   '<div class="fld"><span>When to take it</span></div>'+
+   SLOTS.map(function(s){var on=f.slots[s.id]!==undefined;return '<div class="slotrow"><input type="checkbox" id="f-sl-'+s.id+'" '+(on?'checked':'')+' aria-label="'+s.title+'"><label for="f-sl-'+s.id+'">'+s.title+'</label><input type="text" id="f-sd-'+s.id+'" value="'+esc(on?f.slots[s.id]:'1 tablet')+'" aria-label="Dose at '+s.title+'"></div>'}).join('')+
+   fld('f-from','Start date','<input id="f-from" type="date" value="'+f.from+'">')+
+   fld('f-q','Quantity dispensed (optional)','<input id="f-q" type="number" inputmode="numeric" min="0" value="'+(f.q||'')+'">')+
+   fld('f-end','Last day (optional, worked out from quantity if empty)','<input id="f-end" type="date" value="'+(f.end||'')+'">')+
+   '<div class="slotrow"><input type="checkbox" id="f-ins" '+(f.ins?'checked':'')+'><label for="f-ins">Injection. Hold if sugar is below 80 mg/dL, and do not count supply.</label><span></span></div>'+
+   (msgs.form?'<div class="msg err">'+esc(msgs.form)+'</div>':'')+
+   '<div class="formbar"><button class="btn" data-act="savemed">Save</button><button class="btn ghost" data-act="cancelmed">Cancel</button>'+(f.isNew?'':'<button class="btn danger" data-act="stopmed">Stop this medicine</button>')+'</div></div>';
+  return h;
+}
+function fld(id,label,input){return '<label class="fld" for="'+id+'"><span>'+label+'</span>'+input+'</label>'}
+function openForm(m){
+  msgs.form='';
+  if(m)form={isNew:false,id:m.id,n:m.n,s:m.s,f:m.f,note:m.note,slots:JSON.parse(JSON.stringify(m.slots)),from:m.from,q:m.q,end:m.end||'',ins:m.ins};
+  else form={isNew:true,id:'m'+Date.now().toString(36),n:'',s:'',f:'',note:'',slots:{},from:dk(new Date()),q:'',end:'',ins:false};
+  render();window.scrollTo(0,0);
+}
+function saveForm(){
+  var f=form,g=function(i){return $('#'+i)},slots={};
+  SLOTS.forEach(function(s){if(g('f-sl-'+s.id).checked)slots[s.id]=(g('f-sd-'+s.id).value.trim()||'1 dose')});
+  var n=g('f-n').value.trim();
+  if(!n){msgs.form='Enter the medicine name.';render();return}
+  if(!Object.keys(slots).length){msgs.form='Choose at least one time of day.';render();return}
+  var from=g('f-from').value||dk(new Date()),q=parseInt(g('f-q').value,10),end=g('f-end').value||null,ins=g('f-ins').checked,per=Object.keys(slots).length;
+  if(!(q>0))q=0;
+  if(end&&end<from){msgs.form='The last day is before the start date.';render();return}
+  if(!end&&q&&!ins)end=addDays(from,Math.floor(q/per)-1);
+  if(end&&!q&&!ins)q=per*(diffDays(end,from)+1);
+  var m={id:f.id,n:n,s:g('f-s').value.trim(),f:g('f-f').value.trim(),note:g('f-note').value.trim(),slots:slots,q:q,ins:ins,from:from,end:end};
+  var ix=-1;S.meds.forEach(function(x,i){if(x.id===m.id)ix=i});
+  if(ix>=0)S.meds[ix]=m;else S.meds.push(m);
+  form=null;msgs.form='';persist('_meds');render();
+}
+function extend(id,months){
+  var m=medById(id),today=dk(new Date());if(!m)return;
+  var base=(m.end&&m.end>=addDays(today,-1))?m.end:addDays(today,-1);
+  var ne=addMonths(base,months),days=diffDays(ne,base);
+  if(!m.ins)m.q+=perDay(m)*days;
+  m.end=ne;
+  msgs['m'+id]='Extended to '+fdy(ne)+(m.ins?'. Check the quantity on the prescription.':'. Added '+perDay(m)*days+' tablets to the supply.');
+  persist('_meds');render();
+}
+
+/* ---------- calendar ---------- */
+function calEvents(){
+  var today=dk(new Date()),out=[];
+  SLOTS.forEach(function(sl){
+    var its=S.meds.filter(function(m){return m.slots[sl.id]&&(!m.end||m.end>=today)});
+    if(!its.length&&!sl.pre)return;
+    var start=today,mf=null,me=null;
+    its.forEach(function(m){if(!mf||m.from<mf)mf=m.from;if(m.end&&(!me||m.end>me))me=m.end});
+    if(mf&&mf>start)start=mf;
+    if(!me)me=addDays(start,89);
+    var cap=addDays(start,364);if(me>cap)me=cap;
+    var count=diffDays(me,start)+1;if(count<1)return;
+    var t=shift(S.set[sl.meal],sl.off),parts=[];
+    its.forEach(function(m){parts.push(m.n.replace(/\s*\(.*\)/,'')+' '+m.slots[sl.id])});
+    var title=sl.title+': '+(sl.pre?'check sugar'+(parts.length?', ':''):'')+parts.slice(0,2).join(', ')+(parts.length>2?' +'+(parts.length-2)+' more':'');
+    var lines=its.map(function(m){return m.n+' '+m.s+': '+m.slots[sl.id]+(m.note?' ('+m.note+')':'')});
+    if(sl.pre)lines.unshift('Check blood sugar '+SLNAME[sl.pre]+' and write it down.');
+    if(its.some(function(m){return m.ins})&&sl.pre)lines.push('Hold the injection if sugar is below 80 mg/dL.');
+    out.push({title:title,date:start,t:t,t2:shift(t,15),count:count,lines:lines});
+  });
+  return out;
+}
+function extractId(r){
+  try{
+    var p=r&&r.payload;
+    if(p&&typeof p==='object')return p.id||p.eventId||(p.event&&p.event.id)||null;
+    var txt=typeof p==='string'?p:(r&&r.content&&r.content[0]&&r.content[0].text)||'';
+    var mm=/"id"\s*:\s*"([^"]+)"/.exec(txt)||/\bid[:=]\s*([A-Za-z0-9_]{8,})/.exec(txt);
+    return mm?mm[1]:null;
+  }catch(e){return null}
+}
+function setMsg(id,key,text,err){msgs[key]=text;msgs[key+'Err']=!!err;var e=$('#'+id);if(e){e.textContent=text;e.className='msg'+(err?' err':'')}}
+async function addToCalendar(){
+  var btn=$('#calbtn'),evs=calEvents();
+  if(!evs.length){setMsg('calmsg','cal','Nothing to add. All courses have ended.',true);return}
+  var mcp=null;try{mcp=await claude.use('mcp')}catch(e){}
+  if(!mcp){setMsg('calmsg','cal','Google Calendar is not available in this view. Open the page in the Claude app, or use the .ics download.',true);return}
+  btn.disabled=true;
+  try{
+    var old=S.set.calIds||[];
+    if(old.length){setMsg('calmsg','cal','Removing the earlier events...',false);
+      for(var i=0;i<old.length;i++){try{await mcp.callTool('Google Calendar','delete_event',{eventId:old[i],notificationLevel:'NONE'})}catch(e){if(e&&(e.code==='needs_reauth'||e.code==='server_not_connected'||e.code==='approval_required'||e.code==='not_in_manifest'))throw e}}}
+    var ids=[],missing=0;
+    for(var j=0;j<evs.length;j++){
+      var ev=evs[j];setMsg('calmsg','cal','Adding event '+(j+1)+' of '+evs.length+'...',false);
+      var r=await mcp.callTool('Google Calendar','create_event',{summary:ev.title,startTime:ev.date+'T'+ev.t+':00',endTime:ev.date+'T'+ev.t2+':00',description:ev.lines.join('<br>'),recurrenceData:['RRULE:FREQ=DAILY;COUNT='+ev.count],useDefaultReminders:false,overrideReminders:[{method:'popup',minutes:0}]});
+      var id=extractId(r);if(id)ids.push(id);else missing++;
+    }
+    S.set.calIds=ids;S.set.calAt=fdy(dk(new Date()));persist('_settings');
+    setMsg('calmsg','cal','Added '+evs.length+' repeating events to Google Calendar.'+(missing?' Google did not return an ID for '+missing+', so pressing the button again may leave duplicates to delete by hand.':''),false);
+  }catch(e){
+    var c=e&&e.code,m2='Could not reach Google Calendar. Try again.';
+    if(c==='needs_reauth')m2='Google Calendar needs you to sign in again in Settings, Connectors.';
+    else if(c==='server_not_connected')m2='Google Calendar is not connected. Connect it in Settings, Connectors, then try again.';
+    else if(c==='approval_required'||c==='not_in_manifest'||c==='consent_required')m2='Allow Google Calendar for this page when asked, then press the button again.';
+    else if(c==='blocked_by_policy')m2='Google Calendar is not available for this page. Use the .ics download instead.';
+    else if(c==='tool_error')m2='Google Calendar refused the request'+(e.message?': '+String(e.message).slice(0,120):'')+'.';
+    if(S.set.calIds&&S.set.calIds.length&&c!=='tool_error')m2+=' Some earlier events may already be removed.';
+    setMsg('calmsg','cal',m2,true);
+  }
+  if(btn)btn.disabled=false;
+}
+function icsEsc(s){return String(s).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\n/g,'\\n')}
+function icsDT(d,t){return d.replace(/-/g,'')+'T'+t.replace(':','')+'00'}
+async function downloadIcs(){
+  var evs=calEvents();
+  if(!evs.length){setMsg('calmsg','cal','Nothing to export. All courses have ended.',true);return}
+  var dl=null;try{dl=await claude.use('downloads')}catch(e){}
+  if(!dl){setMsg('calmsg','cal','Downloads are not available in this view.',true);return}
+  var stamp=dk(new Date()).replace(/-/g,'')+'T000000Z',L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Medicine and sugar log//EN','CALSCALE:GREGORIAN'];
+  evs.forEach(function(ev,i){
+    L.push('BEGIN:VEVENT','UID:medlog-'+stamp+'-'+i+'@medicine-sugar-log','DTSTAMP:'+stamp,'DTSTART:'+icsDT(ev.date,ev.t),'DTEND:'+icsDT(ev.date,ev.t2),'RRULE:FREQ=DAILY;COUNT='+ev.count,'SUMMARY:'+icsEsc(ev.title),'DESCRIPTION:'+icsEsc(ev.lines.join('\n')),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(ev.title),'TRIGGER:PT0S','END:VALARM','END:VEVENT');
+  });
+  L.push('END:VCALENDAR');
+  try{await dl.save({filename:'medicine-schedule.ics',data:L.join('\r\n')});setMsg('calmsg','cal','Saved. Open the file to import it into Google Calendar (calendar.google.com, Settings, Import).',false)}
+  catch(e){setMsg('calmsg','cal',e&&e.code==='declined'?'Download cancelled.':'Could not save the file here.',true)}
+}
+
+/* ---------- PDF ---------- */
+function slotStats(days,key){
+  var v=days.map(function(k){var s=peek(k).sugar[key];return s?s.v:null}).filter(function(x){return x!==null});
+  if(!v.length)return [SLNAME[key],'0','-','-','-','-','-'];
+  var post=key.charAt(0)==='a';
+  var ok=v.filter(function(x){return post?x<180:(x>=80&&x<=130)}).length;
+  var sum=v.reduce(function(a,b){return a+b},0);
+  return [SLNAME[key],String(v.length),String(Math.round(sum/v.length)),String(Math.min.apply(null,v)),String(Math.max.apply(null,v)),String(v.filter(function(x){return x<70}).length),Math.round(ok/v.length*100)+'%'];
+}
+function pdfChart(doc,x,y,w,h,days){
+  var ymin=40,ymax=260;
+  days.forEach(function(k){['bb','bl','bd'].forEach(function(key){var s=peek(k).sugar[key];if(s&&s.v+10>ymax)ymax=Math.ceil((s.v+10)/20)*20})});
+  var n=days.length,X=function(i){return x+w*(n>1?i/(n-1):0)},Y=function(v){return y+h*(1-(Math.min(Math.max(v,ymin),ymax)-ymin)/(ymax-ymin))};
+  doc.setFillColor(222,241,228);doc.rect(x,Y(130),w,Y(80)-Y(130),'F');
+  doc.setDrawColor(215,225,224);doc.setLineWidth(.2);doc.setFontSize(7);doc.setTextColor(90,115,113);
+  [80,130,180,240].forEach(function(v){if(v<=ymax){doc.line(x,Y(v),x+w,Y(v));doc.text(String(v),x-2,Y(v)+1,{align:'right'})}});
+  var step=n<=14?1:n<=30?5:15;
+  days.forEach(function(k,i){if(i%step===0||i===n-1){var d=parse(k);doc.text(d.getDate()+' '+MON[d.getMonth()],X(i),y+h+4,{align:'center'})}});
+  var cols=[[11,110,106],[122,79,209],[217,130,43]];
+  ['bb','bl','bd'].forEach(function(key,ci){
+    var prev=null;doc.setDrawColor(cols[ci][0],cols[ci][1],cols[ci][2]);doc.setFillColor(cols[ci][0],cols[ci][1],cols[ci][2]);doc.setLineWidth(.5);
+    days.forEach(function(k,i){var s=peek(k).sugar[key];if(s){var px=X(i),py=Y(s.v);if(prev)doc.line(prev[0],prev[1],px,py);doc.circle(px,py,.7,'F');prev=[px,py]}else prev=null});
+  });
+  doc.setFontSize(8);var lx=x;
+  [['Before breakfast',0],['Before lunch',1],['Before dinner',2]].forEach(function(l){doc.setFillColor(cols[l[1]][0],cols[l[1]][1],cols[l[1]][2]);doc.circle(lx+1,y+h+9,1,'F');doc.setTextColor(60,80,78);doc.text(l[0],lx+3.5,y+h+10,{align:'left'});lx+=38});
+  doc.text('Shaded band: 80 to 130 mg/dL',lx,y+h+10);
+}
+async function makePdf(){
+  var sel=$('#pdfdays'),n=parseInt(sel?sel.value:'30',10)||30,btn=$('#pdfbtn');
+  if(!(window.jspdf&&window.jspdf.jsPDF)){setMsg('pdfmsg','pdf','The PDF tool did not load. Check your connection and reopen the page.',true);return}
+  var dl=null;try{dl=await claude.use('downloads')}catch(e){}
+  if(!dl){setMsg('pdfmsg','pdf','Downloads are not available in this view. Use the copy button instead.',true);return}
+  btn.disabled=true;
+  try{
+    var today=dk(new Date()),days=[];for(var i=n-1;i>=0;i--)days.push(addDays(today,-i));
+    var doc=new window.jspdf.jsPDF({unit:'mm',format:'a4'}),M=14,W=210-2*M;
+    doc.setFont('helvetica','bold');doc.setFontSize(17);doc.setTextColor(18,48,47);doc.text('Blood sugar and medicine report',M,18);
+    doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90,115,113);
+    doc.text((S.set.name?S.set.name+'  |  ':'')+fdy(days[0])+' to '+fdy(today)+' ('+n+' days)  |  Made '+fdy(today),M,24);
+    var dosesT=0,dosesD=0;days.forEach(function(k){dosesT+=totalItems(k);dosesD+=takenCount(k)});
+    doc.text('Doses taken: '+dosesD+' of '+dosesT+(dosesT?' ('+Math.round(dosesD/dosesT*100)+'%)':'')+'  |  Units: mg/dL',M,29);
+    doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(18,48,47);doc.text('Before-meal readings',M,37);
+    pdfChart(doc,M+8,40,W-8,42,days);
+    doc.autoTable({startY:100,margin:{left:M,right:M},head:[['Reading','Count','Average','Lowest','Highest','Below 70','In target']],body:['bb','ab','bl','al','bd','ad'].map(function(k){return slotStats(days,k)}),styles:{fontSize:8,cellPadding:1.6},headStyles:{fillColor:[11,110,106]}});
+    var y=doc.lastAutoTable.finalY+4;doc.setFont('helvetica','normal');doc.setFontSize(7.5);doc.setTextColor(90,115,113);
+    doc.text('Targets used: 80 to 130 before meals, under 180 two hours after meals. These are general ranges; the doctor sets individual targets.',M,y);
+    var rows=days.slice().reverse().map(function(k){var s=peek(k).sugar;return [fdy(k)].concat(['bb','ab','bl','al','bd','ad'].map(function(x){return s[x]?String(s[x].v):'-'}),[takenCount(k)+'/'+totalItems(k)])});
+    doc.autoTable({startY:y+4,margin:{left:M,right:M},head:[['Date','Bkfst before','Bkfst after','Lunch before','Lunch after','Dinner before','Dinner after','Doses']],body:rows,styles:{fontSize:8,cellPadding:1.4},headStyles:{fillColor:[11,110,106]},columnStyles:{0:{cellWidth:28}}});
+    var ms=S.meds.filter(function(m){return !m.end||m.end>=days[0]}).map(function(m){return [m.n,m.s,slotText(m),m.end?fdy(m.end):'No end date']});
+    doc.autoTable({startY:doc.lastAutoTable.finalY+8,margin:{left:M,right:M},head:[['Medicine','Strength','Schedule','Runs to']],body:ms,styles:{fontSize:8,cellPadding:1.6},headStyles:{fillColor:[11,110,106]},columnStyles:{2:{cellWidth:70}}});
+    var pc=doc.internal.getNumberOfPages();
+    for(var p=1;p<=pc;p++){doc.setPage(p);doc.setFontSize(8);doc.setTextColor(120,140,138);doc.text('Self-recorded log. Page '+p+' of '+pc,105,290,{align:'center'})}
+    await dl.save({filename:'sugar-medicine-report-'+today+'.pdf',data:doc.output('blob')});
+    setMsg('pdfmsg','pdf','Report saved.',false);
+  }catch(e){
+    setMsg('pdfmsg','pdf',e&&e.code==='declined'?'Download cancelled.':e&&e.code==='host_unavailable'?'This app cannot save files. Open the page in a browser to download.':'Could not make the PDF. Try again.',true);
+  }
+  if(btn)btn.disabled=false;
+}
+
+/* ---------- AI commentary ---------- */
+var aiCtl=null;
+function aiCard(){
+  var ins=S.set.insight;
+  return '<h2 class="sec">AI commentary</h2><div class="card pad stack"><div class="rowx"><button class="btn" data-act="ai" id="aibtn" style="flex:1">'+(ins?'Refresh commentary':'Get commentary on my last 14 days')+'</button><button class="btn ghost" data-act="aistop" id="aistop" hidden>Stop</button></div><div id="aiout" class="aiout">'+(ins?esc(ins.text):'')+'</div><p class="note" id="aimeta" style="margin:0">'+(ins?'Written '+esc(ins.at)+'. ':'')+'General feedback on what you logged. It is not medical advice and cannot change your doses.</p></div>';
+}
+function insightPrompt(){
+  var today=dk(new Date()),rows=[],missed={},days=[];
+  for(var i=13;i>=0;i--)days.push(addDays(today,-i));
+  days.forEach(function(k){
+    var s=peek(k).sugar;
+    rows.push(k+': '+['bb','ab','bl','al','bd','ad'].map(function(x){return (x+'='+(s[x]?s[x].v:'-'))}).join(' ')+' | doses '+takenCount(k)+'/'+totalItems(k)+(k===today?' (today, day not finished)':''));
+    if(k<today){var d=peek(k);groups(k).forEach(function(g){g.items.forEach(function(it){if(!(d.taken&&d.taken[ikey(g,it)])){var nm=medById(it[0]).n.replace(/\s*\(.*\)/,'')+' ('+g.title.toLowerCase()+')';missed[nm]=(missed[nm]||0)+1}})})}
+  });
+  var stats=['bb','ab','bl','al','bd','ad'].map(function(k){var r=slotStats(days,k);return r[0]+': n='+r[1]+', avg='+r[2]+', min='+r[3]+', max='+r[4]+', below70='+r[5]+', in target='+r[6]}).join('\n');
+  var miss=Object.keys(missed).sort(function(a,b){return missed[b]-missed[a]}).map(function(n){return n+': '+missed[n]+' missed'}).join('\n')||'none recorded';
+  var meds=S.meds.filter(function(m){return !m.end||m.end>=today}).map(function(m){return '- '+m.n+' '+m.s+': '+slotText(m)+(m.end?', runs to '+m.end:'')}).join('\n');
+  return 'You are reviewing a person\'s self-recorded diabetes and medicine log. Write short, practical, kind feedback for them.\n\n'+
+  'Rules:\n- You are not a doctor. Do not diagnose. Never tell them to change, skip, add or adjust any dose or medicine, including insulin. Suggest bringing questions to their doctor instead.\n- Their prescription says: hold the Ryzodeg injection if sugar before breakfast or dinner is below 80 mg/dL.\n- Targets used: 80 to 130 mg/dL before meals, under 180 mg/dL two hours after meals. These are general; their doctor sets their own.\n- A blank reading or an unticked dose means it was not logged, not necessarily that it was not done. Say so where it matters.\n- If any reading is below 70, or there is a very high reading (over 300), say plainly to follow their doctor\'s low or high sugar plan and contact the doctor promptly, and to get urgent help if they feel unwell.\n- Mention what is going well first, then at most 3 patterns worth attention (for example one mealtime that runs high, missed doses at one time of day, gaps in logging), then 2 to 3 questions to take to their next appointment. Practical habit tips are fine (timing of checks, logging right after a dose).\n- Plain text, no markdown symbols, under 220 words, three short sections titled: Going well / Worth watching / Questions for your doctor.\n- If there are fewer than 4 days with readings, say there is not enough data yet and give only logging tips.\n\n'+
+  'Period: '+days[0]+' to '+today+'. Units mg/dL. bb/bl/bd = before breakfast/lunch/dinner, ab/al/ad = 2 hours after.\n\nDaily log:\n'+rows.join('\n')+'\n\nSummary:\n'+stats+'\n\nMissed doses on finished days:\n'+miss+'\n\nCurrent medicines:\n'+meds;
+}
+async function getInsight(){
+  var btn=$('#aibtn'),stop=$('#aistop'),out=$('#aiout'),meta=$('#aimeta'),sample=null;
+  try{sample=await claude.use('sample')}catch(e){}
+  if(!sample){if(out)out.textContent='AI commentary is not available in this view. Open the page in the Claude app.';return}
+  var any=false;for(var i=0;i<14;i++){if(Object.keys(peek(addDays(dk(new Date()),-i)).sugar).length)any=true}
+  if(!any){if(out)out.textContent='Log a few sugar readings first, then ask for commentary.';return}
+  aiCtl=new AbortController();btn.disabled=true;stop.hidden=false;out.textContent='Thinking...';
+  try{
+    var r=await sample(insightPrompt(),{modelTier:'default',signal:aiCtl.signal,onText:function(u){var o=$('#aiout');if(o)o.textContent=u.text}});
+    S.set.insight={text:r.text.slice(0,3000),at:fdy(dk(new Date()))+', '+f12(hm(new Date()))};persist('_settings');
+    var o2=$('#aiout');if(o2)o2.textContent=r.text;var m2=$('#aimeta');if(m2)m2.textContent='Written '+S.set.insight.at+(r.truncated?' (cut short). ':'. ')+'General feedback on what you logged. It is not medical advice and cannot change your doses.';
+  }catch(e){
+    var c=e&&e.code,o3=$('#aiout');
+    var t=e&&e.text?e.text+'\n\n':'';
+    var m=c==='cancelled'?'Stopped.':c==='not_granted'||c==='sampling_disabled'||c==='not_declared'?'AI commentary is turned off for this page or account.':c==='rate_limited'?'Too many requests or usage limit reached. Try again later.':c==='session_expired'?'Sign in to Claude again, then try again.':c==='refused'?'Claude could not comment on this data.':'Could not get the commentary. Try again.';
+    if(o3)o3.textContent=(c==='refused'?'':t)+m;
+  }
+  var b2=$('#aibtn'),s2=$('#aistop');if(b2)b2.disabled=false;if(s2)s2.hidden=true;aiCtl=null;
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click',function(e){
+  var b=e.target.closest('button');if(!b)return;
+  if(b.dataset.tab){tab=b.dataset.tab;form=null;window.scrollTo(0,0);render();return}
+  if(b.id==='prev'){cur=addDays(cur,-1);render();return}
+  if(b.id==='next'){cur=addDays(cur,1);render();return}
+  var a=b.dataset.act,k=b.dataset.k;
+  if(a==='take'){var d=day(cur);if(d.taken[k])delete d.taken[k];else d.taken[k]=hm(new Date());persist(cur);render()}
+  else if(a==='sedit'){editing[k]=true;render();var i=$('#in-'+k);if(i)i.focus()}
+  else if(a==='ssave'){
+    var inp=$('#in-'+k),raw=inp.value.trim(),d2=day(cur);
+    if(raw===''){if(d2.sugar[k]){delete d2.sugar[k];editing[k]=false;persist(cur);render()}return}
+    var v=Math.round(parseFloat(raw));
+    if(!(v>=20&&v<=600)){inp.style.borderColor='var(--bad)';inp.focus();return}
+    var old=d2.sugar[k];d2.sugar[k]={v:v,t:old&&old.t?old.t:hm(new Date())};editing[k]=false;persist(cur);render();
+  }
+  else if(a==='copy'){
+    var txt=summaryText(),box=$('#sumbox');
+    box.innerHTML='<textarea readonly id="sumtxt" aria-label="Summary"></textarea>';$('#sumtxt').value=txt;$('#sumtxt').select();
+    try{navigator.clipboard.writeText(txt).then(function(){b.textContent='Copied'},function(){b.textContent='Select the text below and copy'})}catch(err){b.textContent='Select the text below and copy'}
+  }
+  else if(a==='newmed')openForm(null);
+  else if(a==='edit')openForm(medById(k));
+  else if(a==='cancelmed'){form=null;msgs.form='';render()}
+  else if(a==='savemed')saveForm();
+  else if(a==='stopmed'){var m=medById(form.id),t=dk(new Date());if(m){m.end=addDays(t,-1);persist('_meds')}form=null;render()}
+  else if(a==='ext')extend(k,parseInt(b.dataset.n,10));
+  else if(a==='cal')addToCalendar();
+  else if(a==='ics')downloadIcs();
+  else if(a==='pdf')makePdf();
+  else if(a==='ai')getInsight();
+  else if(a==='aistop'){if(aiCtl)aiCtl.abort()}
+});
+document.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target.matches('.sin input')){var bt=e.target.parentNode.querySelector('button');if(bt)bt.click()}});
+document.addEventListener('change',function(e){
+  var t=e.target;if(!t.dataset||!t.dataset.set)return;
+  if(t.dataset.set==='name')S.set.name=t.value.trim();else if(t.value)S.set[t.dataset.set]=t.value;
+  persist('_settings');render();
+});
+
+render();
+
+(async function(){
+  try{
+    if(!(window.claude&&claude.use))return;
+    var res=await Promise.all([claude.use('db'),claude.use('user')]);
+    var db=res[0],user=res[1];if(!db||!user)return;
+    var uid=await user.id();if(!uid)return;
+    var c=db.collection('data/users/'+uid);
+    c.onSnapshot(function(snap){
+      if(snap.metadata&&snap.metadata.fromCache&&!(snap.docs&&snap.docs.length))return;
+      (snap.docs||[]).forEach(function(ds){
+        var data=JSON.parse(JSON.stringify(ds.data()||{}));
+        if(ds.id==='_settings'){if(!pending._settings)Object.assign(S.set,data)}
+        else if(ds.id==='_meds'){if(!pending._meds&&data.list&&data.list.length)S.meds=data.list}
+        else if(!pending[ds.id])S.days[ds.id]=data;
+      });
+      col=c;sync='cloud';saveLocal();
+      var ae=document.activeElement;
+      if(!form&&!(ae&&ae.matches&&ae.matches('input,select,textarea')))render();else syncNote();
+    },function(){});
+    col=c;
+  }catch(err){}
+})();
+})();
+</script>
+</body>
+</html>
